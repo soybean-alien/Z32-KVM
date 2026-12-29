@@ -76,6 +76,23 @@ sealed class Monitor
             : new();
     }
 
+    /// <summary>Every feature code in the capabilities string's vcp(...) group, without the nested value lists.</summary>
+    public List<byte> ListedCodes()
+    {
+        var codes = new List<byte>();
+        int start = Caps.IndexOf("vcp(", StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return codes;
+        int i = start + 4, end = i;
+        for (int depth = 1; end < Caps.Length; end++)
+        {
+            if (Caps[end] == '(') depth++;
+            else if (Caps[end] == ')' && --depth == 0) break;
+        }
+        var top = Regex.Replace(Caps[i..end], @"\([^)]*\)", " ");
+        foreach (Match m in Regex.Matches(top, "[0-9A-Fa-f]{2}")) codes.Add(Convert.ToByte(m.Value, 16));
+        return codes.Distinct().ToList();
+    }
+
     readonly object _bus = new();   // one DDC transaction at a time per monitor (UI, timers and hotkeys share it)
 
     // DDC/CI over the monitor's I2C line drops replies now and then, so every call gets a few tries.

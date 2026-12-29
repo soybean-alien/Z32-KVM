@@ -17,6 +17,8 @@ A small Windows tray app that switches your monitors' inputs from the PC, so you
 - **Evening dim.** Dims at a time you choose and puts each monitor back to its own brightness in the morning.
 - **Night mode.** A warm colour for the evening, made with the monitor's own red, green and blue settings. Turning it off restores your daytime colour.
 - **Colour presets** (sRGB, 6500 K, 7500 K, user and so on, whatever the monitor offers).
+- **Test a monitor** that fades, flickers or dims by itself. **Test…** steps through the brightness levels, shows a dark scene to catch dynamic contrast (DCR), then watches a white screen while reading what the monitor reports, next to a good monitor if you have one. It looks for eco, light-sensor and picture-mode settings too, gives a likely cause and saves a report. It reads the brightness setting, not the light itself, so it asks what you saw.
+- **Monitor menu on the PC.** **Menu…** shows every setting the monitor lets the PC control (picture mode, colour, sharpness, volume, menu language, resets and so on), so you need its buttons less. What appears depends on the monitor. Settings that aren't standard are shown but never changed.
 - **Turn a monitor off or on** from the tray.
 - **Display scale and orientation**, the same settings as Windows Settings. An orientation change undoes itself after 15 seconds unless you keep it.
 - **Align screens.** One click snaps the Windows display layout so screens that almost touch really touch and their edges line up. Even a few pixels of gap leave an invisible wall the mouse can't cross. Like the orientation setting, it undoes itself after 15 seconds unless you keep it.
@@ -39,6 +41,7 @@ Windows 10 or 11, 64-bit. Settings are kept in `%APPDATA%\Z32KVM\settings.json`.
 - Turn on **DDC/CI** in each monitor's on-screen menu if a monitor doesn't respond.
 - When you switch a monitor to another computer, Windows may stop seeing it, so this PC can't switch it back. Switch back from the other computer or with the monitor's buttons.
 - VGA and DVI are hidden at first: the Z32 lists them even though it doesn't have those ports. Right-click the input buttons to show hidden inputs or rename an input (for example "Work laptop").
+- Many monitors don't tell the PC whether ECO, DCR or auto brightness is on. If a screen dims by itself, check for them in its own menu first. ECO is often one of the picture modes.
 - Port numbers (DP 1, DP 2) come from the graphics driver and may not match the order printed on the card.
 
 ## Build from source

@@ -167,10 +167,13 @@ sealed class MainForm : Form
     }
 
     // ---------------------------------------------------------------- scanning and polling
-    bool _scanning;
+    bool _scanning, _testing, _rescanAfterTest;
+    Task _dimAfterScan = Task.CompletedTask;
+    MonitorTestForm? _test;
 
     async void Rescan()
     {
+        if (_testing) { _rescanAfterTest = true; return; }   // a scan would close the handles the test is using
         if (_scanning) return;
         _scanning = true;
         UseWaitCursor = true;
@@ -189,11 +192,19 @@ sealed class MainForm : Form
         _settings.Save();
         try { File.WriteAllText(Path.Combine(AppSettings.Folder, "scan.log"), MonitorScanner.Log.ToString()); } catch { }
         _selected = _monitors.FirstOrDefault(m => m.InstanceKey == key) ?? _monitors.FirstOrDefault(m => m.HasDdc);
+        // A monitor test that was cut short leaves its brightness noted: put it back.
+        var unrestored = Ddc.Where(m => _settings.For(m).TestBrightness != null).ToList();
+        if (unrestored.Count > 0)
+        {
+            await Task.Run(() => MonitorTestForm.RestoreAll(_settings, unrestored));
+            _settings.Save();
+        }
         _scanning = false;
         UseWaitCursor = false;
         if (Visible) BuildCards();
         UpdateTray();
-        await Task.Run(() => Features.DimTick(_settings, Ddc, DateTime.Now));
+        _dimAfterScan = Task.Run(() => Features.DimTick(_settings, Ddc, DateTime.Now));
+        await _dimAfterScan;
         int ddc = _monitors.Count(m => m.HasDdc);
         _status.Text = $"{_monitors.Count} displays in the Windows layout, {ddc} can switch inputs over DDC/CI.";
         if (!Visible) ReleaseUi();
@@ -204,7 +215,7 @@ sealed class MainForm : Form
     /// <summary>Every 30 s: one input read per monitor (so the tray shows changes made elsewhere) and the dim schedule.</summary>
     async void Poll()
     {
-        if (_scanning || _polling) return;
+        if (_scanning || _polling || _testing) return;
         _polling = true;
         var list = Ddc;
         var before = list.Select(m => m.CurrentInput).ToList();
@@ -244,6 +255,12 @@ sealed class MainForm : Form
         var menu = _tray.ContextMenuStrip!;
         foreach (var item in menu.Items.Cast<ToolStripItem>().ToList()) item.Dispose();
         menu.Items.Clear();
+        if (_testing)
+        {
+            // Everything else here could change the monitor under test.
+            menu.Items.Add(new ToolStripMenuItem(_test != null ? "Stop the monitor test" : "Close the open monitor window first", null, (_, _) => _test?.StopTest()) { Enabled = _test != null });
+            return;
+        }
         if (_scanning) menu.Items.Add(new ToolStripMenuItem("Scanning monitors...") { Enabled = false });
 
         for (int i = 0; i < _settings.Scenes.Count; i++)
@@ -283,6 +300,8 @@ sealed class MainForm : Form
                 if (m.Supports(Monitor.Power))
                     item.DropDownItems.Add(m.PoweredOff ? "Turn on" : "Turn off (standby)", null, (_, _) => TogglePower(target));
                 item.DropDownItems.Add("Identify", null, (_, _) => Identify(target));
+                item.DropDownItems.Add(new ToolStripMenuItem("Test monitor…", null, (_, _) => TestMonitor(target)) { Enabled = !m.PoweredOff });
+                item.DropDownItems.Add(new ToolStripMenuItem("Monitor menu…", null, (_, _) => OpenMenu(target)) { Enabled = !m.PoweredOff });
                 menu.Items.Add(item);
             }
 
@@ -414,7 +433,7 @@ sealed class MainForm : Form
 
     async void ApplyScene(int index)
     {
-        if (index < 0 || index >= _settings.Scenes.Count || _scanning) return;
+        if (index < 0 || index >= _settings.Scenes.Count || _scanning || _testing) return;
         var scene = _settings.Scenes[index];
         var (done, missing) = await Task.Run(() => Features.ApplyScene(scene, Ddc));
         var msg = $"Scene \"{scene.Name}\": {done} monitor{(done == 1 ? "" : "s")} set" +
@@ -534,6 +553,56 @@ sealed class MainForm : Form
         if (Visible && _refreshCard.TryGetValue(m, out var r)) r();
     }
 
+    /// <summary>Tests one monitor for fading, flicker and automatic dimming. Polling, scans and scenes wait until it's done.</summary>
+    async void TestMonitor(Monitor m)
+    {
+        if (_testing || _scanning) return;
+        _testing = true;
+        TestRun? run = null;
+        try
+        {
+            var others = Ddc.Where(x => x != m && !x.PoweredOff).ToList();
+            if (TestDialogs.Setup(this, m, others) is not { } setup) return;
+            while (_polling) await Task.Delay(50);
+            await _dimAfterScan;
+            using (_test = new MonitorTestForm(m, setup.compare, setup.seconds, _settings))
+            {
+                _test.ShowDialog(this);
+                run = _test.Run;
+            }
+            _test = null;
+            TestDialogs.Ask(this, run);
+            TestDialogs.Result(this, run);
+            _status.Text = $"{m.DisplayNumber} · {m.Model} tested. {run.Restore}";
+        }
+        finally
+        {
+            _test = null;
+            _testing = false;
+            bool again = _rescanAfterTest || (run != null && _monitors.Any(x => _settings.For(x).TestBrightness != null));
+            _rescanAfterTest = false;
+            if (again) Rescan();
+            else if (Visible) foreach (var r in _refreshCard.Values) r();
+        }
+    }
+
+    /// <summary>The monitor's settings as a window. Scans wait, because they'd close the handle it's using.</summary>
+    void OpenMenu(Monitor m)
+    {
+        if (_testing || _scanning) return;
+        _testing = true;
+        try { using var f = new MonitorMenuForm(m, _settings); f.ShowDialog(this); }
+        finally
+        {
+            _testing = false;
+            UpdateTray();
+            bool again = _rescanAfterTest;
+            _rescanAfterTest = false;
+            if (again) Rescan();
+            else if (Visible) foreach (var r in _refreshCard.Values) r();
+        }
+    }
+
     async void SetPreset(Monitor m, byte value)
     {
         if (await Task.Run(() => m.TrySet(Monitor.ColorPreset, value))) m.PresetNow = value;
@@ -552,7 +621,7 @@ sealed class MainForm : Form
     }
 
     /// <summary>DDC writes are slow: send the slider value 150 ms after it stops moving, off the UI thread.</summary>
-    static void Debounce(TrackBar bar, Action<int> apply)
+    internal static void Debounce(TrackBar bar, Action<int> apply)
     {
         var t = new System.Windows.Forms.Timer { Interval = 150 };
         t.Tick += (_, _) => { t.Stop(); int v = bar.Value; Task.Run(() => apply(v)); };
@@ -739,7 +808,11 @@ sealed class MainForm : Form
         var id = MakeButton("Identify", (_, _) => Identify(m));
         id.Width = D(110);
 
-        card.Controls.AddRange(new Control[] { bLabel, cLabel, bBar, cBar, pLabel, sLabel, oLabel, preset, scale, orient, info, power, id });
+        var test = MakeButton("Test…", (_, _) => TestMonitor(m));
+        var osd = MakeButton("Menu…", (_, _) => OpenMenu(m));
+        foreach (var b in new[] { power, id, test, osd }) b.Width = (W - D(28) - 3 * D(8)) / 4;
+
+        card.Controls.AddRange(new Control[] { bLabel, cLabel, bBar, cBar, pLabel, sLabel, oLabel, preset, scale, orient, info, power, id, test, osd });
 
         void Refresh()
         {
@@ -780,6 +853,7 @@ sealed class MainForm : Form
             scale.SelectedIndex = m.Scale is { } sc ? Array.IndexOf(scales, sc.current) : -1;
             orient.SelectedIndex = m.Orientation;
             power.Text = m.PoweredOff ? "Turn on" : "Turn off";
+            test.Enabled = osd.Enabled = !m.PoweredOff;
             loading = false;
 
             // Lay the lower rows out under however many input buttons there are.
@@ -800,6 +874,8 @@ sealed class MainForm : Form
             y += TextRenderer.MeasureText(info.Text, info.Font, new Size(W - D(28), int.MaxValue), TextFormatFlags.WordBreak).Height + D(10);
             id.Location = new Point(W - id.Width - D(14), y);
             power.Location = new Point(id.Left - power.Width - D(8), y);
+            test.Location = new Point((power.Visible ? power.Left : id.Left) - test.Width - D(8), y);
+            osd.Location = new Point(test.Left - osd.Width - D(8), y);
             card.Height = y + D(34) + D(14);
         }
         _refreshCard[m] = Refresh;
