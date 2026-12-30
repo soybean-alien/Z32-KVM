@@ -14,8 +14,10 @@
     <ApplicationIcon>assets\icon.ico</ApplicationIcon>
     <Company>soybean_alien</Company>
     <Description>Switch monitor inputs from the tray over DDC/CI</Description>
-    <!-- Keep the build folder's path (and with it the Windows user name) out of the exe. -->
-    <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+    <!-- Keep the build folder's path (and with it the Windows user name) out of the built files. -->
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))=/_/</PathMap>
+    <!-- No source link record in the debug file: it would store the same path. -->
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="assets\icon.ico" LogicalName="icon.ico" />
