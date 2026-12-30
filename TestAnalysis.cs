@@ -34,7 +34,7 @@ sealed class TestRun
     public Dictionary<byte, int> Before = new(), After = new();
 
     // Answers given at the end.
-    public bool SawDarker, SawFlicker, CompareToo;
+    public bool SawBlack, SawDarker, SawFlicker, CompareToo;
     public MenuCheck Menu;
 
     int Tolerance => Math.Max(1, (int)Math.Round(BrightnessMax * 0.02));
@@ -79,7 +79,26 @@ sealed class TestRun
     }
 
     public List<TestStep> FailedSteps =>
-        Steps.Where(s => !s.Accepted || (s.ReadBack is { } r && Math.Abs(r - s.Value) > Tolerance)).ToList();
+        Steps.Where(s => !s.Accepted || Missed(s)).ToList();
+
+    bool Missed(TestStep s) => s.ReadBack is { } r && Math.Abs(r - s.Value) > Tolerance;
+
+    /// <summary>The one brightness it kept reporting while the steps asked for different ones, or null.</summary>
+    public int? StuckAt
+    {
+        get
+        {
+            var read = Steps.Where(s => s.ReadBack != null).ToList();
+            return read.Count >= 3 && read.Any(Missed) && read.Max(s => s.ReadBack) - read.Min(s => s.ReadBack) <= Tolerance
+                ? read[0].ReadBack : null;
+        }
+    }
+
+    string StepResult(TestStep s) => s.ReadBack is not { } r
+        ? (s.Accepted ? "accepted, but it didn't report its brightness" : "refused")
+        : !s.Accepted ? $"refused, reads {Percent(r)}%"
+        : Missed(s) ? $"didn't take effect, still reads {Percent(r)}%"
+        : $"worked, reads {Percent(r)}%";
 
     /// <summary>Darker was marked in the dark scene and never on the white screen: how dynamic contrast behaves.</summary>
     bool DarkOnlyInDarkScene
@@ -92,7 +111,7 @@ sealed class TestRun
     }
 
     // ---------------------------------------------------------------- eco, sensor and picture-mode settings
-    public const byte LightSensor = 0x66, PictureMode = 0xDC;
+    public const byte LightSensor = 0x66, PictureMode = 0xDC, MenuLock = 0xCA;
 
     public static string PictureModeName(int v) => (v & 0xFF) switch
     {
@@ -128,7 +147,7 @@ sealed class TestRun
         0x10 => "Brightness", 0xC0 => "Hours of use", 0xC9 => "Firmware", 0x12 => "Contrast", 0x14 => "Colour preset", 0x16 => "Red", 0x18 => "Green", 0x1A => "Blue", 0x13 => "Backlight control",
         0x60 => "Input", 0x62 => "Volume", 0x6B => "Backlight level", 0x6C => "Black level, red", 0x6E => "Black level, green",
         0x70 => "Black level, blue", 0x72 => "Gamma", 0x87 => "Sharpness", LightSensor => "Ambient light sensor",
-        0xD6 => "Power", PictureMode => "Picture mode",
+        0xD6 => "Power", PictureMode => "Picture mode", MenuLock => "Monitor's own menu (1 locked, 2 unlocked)", 0xCC => "Menu language",
         >= 0xE0 => $"Maker's own setting 0x{code:X2}",
         _ => $"Setting 0x{code:X2}",
     };
@@ -138,8 +157,8 @@ sealed class TestRun
     public (string headline, List<string> next) Conclude()
     {
         var next = new List<string>();
-        bool saw = SawDarker || SawFlicker;
-        string what = SawDarker && SawFlicker ? "fading and flicker" : SawDarker ? "fading" : "flicker";
+        bool saw = SawBlack || SawDarker || SawFlicker;
+        string what = SawBlack ? "a black screen" : SawDarker && SawFlicker ? "fading and flicker" : SawDarker ? "fading" : "flicker";
         const string menuOff = "Turn off ECO (often one of the picture modes), DCR or dynamic contrast, and any auto brightness, then test again. Try Menu… in Z32 KVM first. If they aren't there, use the monitor's own menu.";
         const string swapPower = "Swap the power cable (and adapter, if it has one) and the wall outlet with a good monitor, then test again.";
 
@@ -151,6 +170,19 @@ sealed class TestRun
             next.Add("Look at what they share: the wall outlet or power strip, the PC, and its graphics driver or HDR setting.");
             next.Add("Run the test again with the tested monitor on a different outlet.");
             return ($"Both screens showed {what}, so it's probably not this one monitor.", next);
+        }
+        if (SawBlack)
+        {
+            if (Menu == MenuCheck.StayedBright)
+            {
+                next.Add("Try another video cable, port and input, and turn HDR off in Windows.");
+                return ("The test pictures stayed black, but the monitor's own menu showed. The screen works: look at the cable, port or input.", next);
+            }
+            next.Add("Unplug everything from it for 5 minutes, then connect only the power, with a good monitor's power cable (and adapter, if it has one). Turn it on and look for a logo or \"No signal\".");
+            next.Add("If it's still black, the fault is inside the monitor: use the warranty, have it repaired or recycle it.");
+            return (CanRead && !StoppedAnswering
+                ? "The screen stayed black, though the monitor still answers the PC. That points to a failed backlight, panel or power inside it."
+                : "The screen stayed black and the monitor didn't keep answering the PC. That points to its power or electronics.", next);
         }
         if (StoppedAnswering)
         {
@@ -193,14 +225,18 @@ sealed class TestRun
                 ? ($"Likely a hardware fault in the monitor's backlight or power: you saw {what}, its own menu did it too, and {kept}.", next)
                 : ($"Possibly a hardware fault in the monitor's backlight or power: you saw {what}, and {kept}.", next);
         }
-        if (FailedSteps.Count > 0)
+        string? steps = StuckAt is { } stuck ? $"its brightness stayed at {Percent(stuck)}% whatever the PC asked for"
+            : FailedSteps.Count > 0 ? "it didn't follow every brightness level" : null;
+        if (StoppedEarly) next.Add("Run the test again and let it finish. The checks for fading come at the end.");
+        if (steps != null)
         {
             next.Add("Check that brightness isn't locked by a picture mode, ECO or HDR.");
-            return ("No fading or flicker seen, but the monitor didn't accept every brightness level.", next);
+            next.Add("Test another monitor of the same model. If it does the same, that's how the model behaves, not a fault.");
         }
-        next.Add(StoppedEarly
-            ? "The test was stopped early, so this isn't a clean result. Run it to the end."
-            : "If the problem comes and goes, run the 10 minute test while it's happening.");
+        if (StoppedEarly)
+            return ("The test didn't finish, so it can't say whether the monitor is OK." + (steps != null ? $" So far, {steps}." : ""), next);
+        if (steps != null) return ($"No fading or flicker seen, but {steps}.", next);
+        next.Add("If the problem comes and goes, run the 10 minute test while it's happening.");
         return ("No problem showed up during this test.", next);
     }
 
@@ -234,6 +270,7 @@ sealed class TestRun
         if (NightMode) Line("Night mode was on, so white looked warm.");
         Line();
         Line("WHAT YOU SAW");
+        if (SawBlack) Line("The screen was black.");
         Line($"Got darker: {(SawDarker ? "yes" : "no")}. Flickered: {(SawFlicker ? "yes" : "no")}.");
         if (CompareName != null) Line($"The comparison screen did it too: {(CompareToo ? "yes" : "no")}.");
         Line("Monitor's own menu: " + Menu switch
@@ -241,6 +278,8 @@ sealed class TestRun
             MenuCheck.FadedToo => "faded or flickered too.", MenuCheck.StayedBright => "stayed bright.", _ => "not checked.",
         });
         foreach (var m in Marks) Line($"  {Clock(m.Seconds)}  {(m.Flicker ? "flicker" : "darker")} ({PhaseName(m.Phase)})");
+        if (Before.TryGetValue(MenuLock, out var locked) && (locked & 0xFF) == 1)
+            Line("It says its own menu is locked, so its buttons may not open it. Try unlocking it in Menu… in Z32 KVM.");
         Line();
         Line("ECO AND AUTOMATIC DIMMING");
         foreach (var a in AutoDimmers()) Line($"- {a}");
@@ -262,22 +301,23 @@ sealed class TestRun
         Line("BRIGHTNESS STEPS");
         if (Steps.Count == 0) Line("Not run: the monitor doesn't let the PC control its brightness, or the test was stopped.");
         foreach (var s in Steps)
-            Line($"  {s.Percent,3}%  {(s.Accepted ? "accepted" : "refused")}, reads back {(s.ReadBack is { } r ? Percent(r) + "%" : "nothing")}");
+            Line($"  {s.Percent,3}%  {StepResult(s)}");
         Line();
         Line("WHITE SCREEN WATCH");
         var watch = Watch.ToList();
         var read = watch.Where(s => s.Brightness != null).Select(s => s.Brightness!.Value).ToList();
-        Line($"Ran {Clock(watch.Count > 0 ? watch[^1].Seconds - watch[0].Seconds : 0)} of {Clock(WatchSeconds)}{(StoppedEarly ? " (stopped early)" : "")}.");
-        Line($"Readings: {watch.Count}, missed: {watch.Count - read.Count}.");
+        if (watch.Count == 0) Line("Not run: the test stopped before it.");
+        else Line($"Ran {Clock(watch.Count > 0 ? watch[^1].Seconds - watch[0].Seconds : 0)} of {Clock(WatchSeconds)}{(StoppedEarly ? " (stopped early)" : "")}.");
+        if (watch.Count > 0) Line($"Readings: {watch.Count}, missed: {watch.Count - read.Count}.");
         if (read.Count > 0) Line($"Brightness setting: lowest {Percent(read.Min())}%, highest {Percent(read.Max())}%.");
         if (Error != null) Line($"Error: {Error}");
         Line(Restore);
         Line();
         Line("Brightness here is the monitor's setting, not measured light. Only your eyes or a camera can show the real level.");
         Line();
-        Line("ALL SETTINGS THE MONITOR REPORTED (code: before, after)");
+        Line(After.Count > 0 ? "ALL SETTINGS THE MONITOR REPORTED (code: before, after)" : "ALL SETTINGS THE MONITOR REPORTED (before the test only)");
         foreach (var (code, b) in Before.OrderBy(x => x.Key))
-            Line($"  {code:X2}: {b}, {(After.TryGetValue(code, out var a) ? a.ToString() : "-")}  {CodeName(code)}");
+            Line($"  {code:X2}: {b}{(After.Count == 0 ? "" : After.TryGetValue(code, out var a) ? $", {a}" : ", -")}  {CodeName(code)}");
         Line();
         Line("READINGS (time, stage, brightness, contrast)");
         foreach (var s in Samples)
