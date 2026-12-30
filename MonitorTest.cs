@@ -356,25 +356,27 @@ static class TestDialogs
     /// <summary>Asks what the user saw. Anything marked during the test is already ticked.</summary>
     public static void Ask(IWin32Window owner, TestRun run)
     {
-        using var f = DialogBase.New("What did you see?", 400, 236);
+        using var f = DialogBase.New("What did you see?", 400, 264);
         CheckBox Check(string text, int y, bool on) => new() { Text = text, Location = new Point(12, y), AutoSize = true, Checked = on };
-        var darker = Check("The tested screen got darker", 12, run.Marks.Any(m => !m.Flicker));
-        var flicker = Check("The tested screen flickered", 40, run.Marks.Any(m => m.Flicker));
-        var both = Check("The comparison screen did it too", 68, false);
+        var black = Check("The tested screen was black the whole time", 12, false);
+        var darker = Check("The tested screen got darker", 40, run.Marks.Any(m => !m.Flicker));
+        var flicker = Check("The tested screen flickered", 68, run.Marks.Any(m => m.Flicker));
+        var both = Check("The comparison screen did it too", 96, false);
         both.Visible = run.CompareName != null;
-        var menuL = new Label { Text = "When it happened, the monitor's own menu:", Location = new Point(12, 106), AutoSize = true };
+        var menuL = new Label { Text = "When it happened, the monitor's own menu:", Location = new Point(12, 134), AutoSize = true };
         var menu = new ComboBox
         {
-            Location = new Point(12, 130), Width = 376, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
+            Location = new Point(12, 158), Width = 376, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
             BackColor = Theme.Panel, ForeColor = Theme.Text,
         };
-        menu.Items.AddRange(new object[] { "I didn't check", "Faded or flickered too", "Stayed bright and steady" });
+        menu.Items.AddRange(new object[] { "I didn't check", "Black, faded or flickered too", "Showed normally, bright and steady" });
         menu.SelectedIndex = 0;
-        var ok = DialogBase.Button("See result", DialogResult.OK, 288, 192);
+        var ok = DialogBase.Button("See result", DialogResult.OK, 288, 220);
         ok.Width = 100;
-        f.Controls.AddRange(new Control[] { darker, flicker, both, menuL, menu, ok });
+        f.Controls.AddRange(new Control[] { black, darker, flicker, both, menuL, menu, ok });
         f.AcceptButton = ok;
         f.ShowDialog(owner);
+        run.SawBlack = black.Checked;
         run.SawDarker = darker.Checked;
         run.SawFlicker = flicker.Checked;
         run.CompareToo = both.Checked && run.CompareName != null;
