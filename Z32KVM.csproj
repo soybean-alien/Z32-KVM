@@ -8,7 +8,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>Z32KVM</AssemblyName>
     <RootNamespace>Z32KVM</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <RollForward>Major</RollForward>
     <Product>Z32 KVM</Product>
     <ApplicationIcon>assets\icon.ico</ApplicationIcon>

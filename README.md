@@ -56,4 +56,4 @@ The installer is built with [Inno Setup 6](https://jrsoftware.org/isinfo.php): `
 - Made by **soybean_alien**. Licensed under the **GNU General Public License v3.0** (see [LICENSE](LICENSE)).
 - Built on [.NET 8](https://github.com/dotnet/runtime) Windows Forms. Installer made with [Inno Setup](https://jrsoftware.org/isinfo.php) by Jordan Russell and Martijn Laan.
 - Sceptre and Z32 are trademarks of Sceptre Inc. NVIDIA, G-Sync and RTX are trademarks of NVIDIA. Z32 KVM is an unofficial project and isn't affiliated with Sceptre or NVIDIA.
-- **AI disclosure:** Z32 KVM was designed with and written by **Claude Code (Anthropic, Claude Opus 5.5)**, directed and tested by the author. Input switching, monitor detection and the display info were tested on real Sceptre Z32 monitors before release.
+- **AI disclosure:** Z32 KVM was designed with and written by **Claude Code (Anthropic, Claude Opus 5.5)**, directed and tested by the author. Input switching, monitor detection and the display info were tested on real Sceptre Z32 monitors before release. The monitor test and monitor menu added in 0.2.0 were tested against a simulated monitor only.
