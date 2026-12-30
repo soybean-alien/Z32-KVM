@@ -12,6 +12,7 @@ sealed class MonitorSettings
     public List<int> HiddenInputs { get; set; } = new() { 0x01, 0x03, 0x04 };
     public List<int> KnownInputs { get; set; } = new();   // last good capabilities list, used when a reply fails
     public int? DayBrightness { get; set; }               // restored when evening dim ends
+    public int? TestBrightness { get; set; }              // put back after a monitor test, even if the app was closed midway
     public int[]? DayColor { get; set; }                  // preset, red, green, blue: restored when night mode ends
 }
 
