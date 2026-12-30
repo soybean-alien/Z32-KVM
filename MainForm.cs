@@ -362,6 +362,12 @@ sealed class MainForm : Form
             case 0x02E4 when _inSizeMove:                          // WM_GETDPISCALEDSIZE mid-drag
                 msg.Result = IntPtr.Zero;                           // keep the current size; no measuring pass
                 return;
+            case 0x0016 when msg.WParam != IntPtr.Zero:            // WM_ENDSESSION: Windows or an installer is closing the app
+                // Leave for real. The close that follows would only hide the window in the tray,
+                // so an installer could never replace the running copy.
+                base.WndProc(ref msg);
+                ExitApp();
+                return;
         }
         base.WndProc(ref msg);
         if (msg.Msg == 0x0232)                                      // WM_EXITSIZEMOVE: drag ended

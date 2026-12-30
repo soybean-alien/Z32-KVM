@@ -52,6 +52,7 @@ It lives in the tray, runs one copy at a time & keeps its memory use low when th
 | Monitor test | A simulated monitor & one run on a real Sceptre Z32, before the result fixes |
 | Monitor menu | A simulated monitor; not yet on a real one |
 | Scenes, hotkeys, evening dim, night mode, power, scale, orientation | Built, not yet tested on real monitors |
+| Closing when an installer asks | A test copy on Windows 11, with Windows' Restart Manager |
 
 ## Install
 
@@ -104,6 +105,7 @@ All ideas and decisions steered by soybean_alien in cooperation with:
 - **Front page:** title, opening line, comparison table & this declaration
 - **License:** switch to the MIT License
 - **Build:** Windows build of the app & installer
+- **Upgrades:** the app exits when an installer or Windows ends its session
 
 ## License
 
