@@ -2,7 +2,7 @@
 
 ![Z32 KVM](assets/hero.png)
 
-<p align="center"><img src="assets/Z32-KVM-Stack.svg" alt="Built with C# 89.7%, Python 8.5% (GitHub language breakdown)"></p>
+<p align="center"><img src="assets/Z32-KVM-Stack.svg" alt="Built with C# 89.9%, Python 8.3% (GitHub language breakdown)"></p>
 
 A Windows tray replacement for the on-monitor buttons of the Sceptre Z32 & any DDC/CI monitor; inputs switched from the tray, scenes on Ctrl+Alt+1 to 9, the monitor's menu on the PC, a test for fading or flicker, built with Anthrop\\c's Claude Opus 5.5, Opus 5.6 & Fable 5.2, input switching tested on real Sceptre Z32s.
 
